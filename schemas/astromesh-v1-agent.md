@@ -2,7 +2,7 @@
 
 This document is the authoritative schema reference for `astromesh/v1 Agent` manifests. Subagents (architect, operator, doctor) MUST consult this file when generating or validating agent YAML.
 
-**Synced to astromesh core v0.75.0.** Two sources of truth are cited throughout, and they do not always agree:
+**Synced to astromesh core v0.76.0.** Two sources of truth are cited throughout, and they do not always agree:
 
 - **The editor schema** — `vscode-extension/schemas/agent.schema.json` in the core repo. Validators (VS Code, CI linters) use it.
 - **What the runtime loads** — `AgentRuntime._build_agent` in `astromesh/runtime/engine.py`. This is what actually happens on a node.
@@ -62,16 +62,16 @@ A **model block** — the same shape is used by `primary`, `fallback`, each `ext
 
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
-| `source` | string | optional | inferred | Adapter that serves the model — **preferred over `provider`** in new agents. One of `ollama`, `openai`, `openai_compat`, `azure_openai`, `litellm`, `centinela`. Omitted, it is inferred: `litellm` when `model` contains `/`, otherwise `openai_compat`. |
+| `source` | string | optional | inferred | Adapter that serves the model — **preferred over `provider`** in new agents. One of `ollama`, `openai`, `openai_compat`, `azure_openai`, `litellm`, `centinela`, and `shockfront` (core v0.76.0+, see *Shockfront managed models* below). Omitted, it is inferred: `litellm` when `model` contains `/`, otherwise `openai_compat`. |
 | `provider` | string | optional | -- | Legacy alias of `source`, same values. In the legacy `primary`/`fallback`/`extra` shape a block with **neither** `provider` nor `source` is dropped (`engine.py:699-709`) — always set one of the two there. |
 | `providerRef` | string | optional | -- | Name of an entry in the node's provider registry; the registry supplies `source`/`endpoint`/`api_key`/`contract`, and keys set in the block override it. Accepted by the editor schema since core v0.36.0. |
-| `model` | string | REQUIRED | -- | Model identifier (e.g., `llama3.1:8b`, `gpt-4o`, `qwen2.5:7b`). For `litellm`, the provider-prefixed form (`anthropic/claude-opus-4-8`). |
-| `endpoint` | string (URI) | optional | source-dependent | API endpoint URL. Defaults: `http://localhost:11434` for `ollama`. Required for `openai_compat` and `azure_openai`. Ignored by `litellm` (routes on the model prefix). |
+| `model` | string | REQUIRED | -- | Model identifier (e.g., `llama3.1:8b`, `gpt-4o`, `qwen2.5:7b`). For `litellm`, the provider-prefixed form (`anthropic/claude-opus-4-8`). For `shockfront`, the **catalog alias** (`support-model`), not a provider model name; without it the candidate is dropped with a warning (it never defaults to `gpt-4o`). |
+| `endpoint` | string (URI) | optional | source-dependent | API endpoint URL. Defaults: `http://localhost:11434` for `ollama`; `https://gw.shockfront.ai/managed/v1` for `shockfront`. Required for `openai_compat` and `azure_openai`. Ignored by `litellm` (routes on the model prefix). |
 | `endpoint_name` | string | optional | -- | Named endpoint — `centinela` source only. |
 | `api_key` | string | optional | -- | API key as a literal string. Avoid committing secrets; prefer `api_key_env`. |
-| `api_key_env` | string | optional | -- | Environment variable name containing the API key. |
+| `api_key_env` | string | optional | -- | Environment variable name containing the API key. For `shockfront` it defaults to `SHOCKFRONT_KEY`. |
 | `contract`, `invalid_policy`, `max_retries` | object / string / integer | optional | -- | Label contract, what to do with a response that violates it, and retries — `centinela` source only. |
-| `headers` | map string → string | optional | -- | **core v0.75.0+, `openai_compat` only.** Extra HTTP headers sent on every request to the model (a gateway key, a tenant id). Values accept `${VAR}` from the node's environment, **strictly**: an unset variable — even inside `"Bearer ${TOKEN}"` — fails the provider build and the engine drops that candidate (with a fallback, the agent silently runs on the fallback). `Authorization`, `Content-Type`, `Content-Length` and `Host` are reserved in any capitalization, and two names that differ only in case are rejected. A block's `headers` **replaces** the `providers.yaml` entry's `headers` whole, with no merge. Values are credentials: they never reach logs, traces or error messages. **On Nexus from 0.31.2** (pool on core 0.75.0), with one limit: `${VAR}` resolves only against the pool's environment, which has no tenant variables — a literal value (a tenant id) works, a per-tenant secret does not (see *Runtime pool environment* in `schemas/nexus-api.md`). Nexus 0.31.1 and older run core 0.74.1, which ignores the key. |
+| `headers` | map string → string | optional | -- | **core v0.75.0+, `openai_compat` only** (`shockfront` refuses it: the candidate does not build). Extra HTTP headers sent on every request to the model (a gateway key, a tenant id). Values accept `${VAR}` from the node's environment, **strictly**: an unset variable — even inside `"Bearer ${TOKEN}"` — fails the provider build and the engine drops that candidate (with a fallback, the agent silently runs on the fallback). `Authorization`, `Content-Type`, `Content-Length` and `Host` are reserved in any capitalization, and two names that differ only in case are rejected. A block's `headers` **replaces** the `providers.yaml` entry's `headers` whole, with no merge. Values are credentials: they never reach logs, traces or error messages. **On Nexus from 0.31.2** (pool on core 0.75.0), with one limit: `${VAR}` resolves only against the pool's environment, which has no tenant variables — a literal value (a tenant id) works, a per-tenant secret does not (see *Runtime pool environment* in `schemas/nexus-api.md`). Nexus 0.31.1 and older run core 0.74.1, which ignores the key. |
 | `timeout` | number | optional | `120` | HTTP client timeout in seconds. Raise it for reasoning models with a slow time-to-first-token. |
 | `temperature`, `max_tokens` | number / integer | optional | -- | Top-level shorthand for `parameters.temperature` / `parameters.max_tokens`. |
 | `context_window` | integer | optional | detected | **core v0.64.0+.** Input tokens the model accepts; sizes the conversational-history budget (90% of the window minus system prompt, tool schemas, `prompts.context` and response `max_tokens`). Without it: Ollama's `parameters.num_ctx`, then litellm's model table, else unknown — and with an unknown window history is trimmed only by `max_turns`, with a load-time warning (`engine.py:907-914`). With several candidates the smallest window wins. `parameters.num_ctx` is read but is not in the editor schema's `parameters` list, so prefer `context_window`. Consumed by the runtime for **every** source, not passed to the provider (`engine.py:310-312`). |
@@ -92,7 +92,7 @@ A **model block** — the same shape is used by `primary`, `fallback`, each `ext
 > `temperature` and `max_tokens` may also be set at the top level of a provider block (shorthand) in addition to nesting them under `parameters`.
 
 **Validation rules:**
-- `source`/`provider` must be one of the six values above. `vllm`, `llamacpp`, `huggingface`, `hf_tgi` and `onnx` are **not** in the 0.68 editor schema — reach a vLLM / llama.cpp / TGI server with `openai_compat` + its `endpoint`.
+- `source`/`provider` must be one of the seven values above (`shockfront` needs core v0.76.0+; an older node does not build that candidate). `vllm`, `llamacpp`, `huggingface`, `hf_tgi` and `onnx` are **not** in the 0.68 editor schema — reach a vLLM / llama.cpp / TGI server with `openai_compat` + its `endpoint`.
 - `model` must be a non-empty string.
 - For `openai_compat` and `azure_openai`, `endpoint` is effectively required (no default).
 - `api_key` and `api_key_env` are mutually exclusive; specifying both is an error.
@@ -101,6 +101,81 @@ A **model block** — the same shape is used by `primary`, `fallback`, each `ext
 - `temperature` must be between 0.0 and 2.0 inclusive.
 - `top_p` must be between 0.0 and 1.0 inclusive.
 - `max_tokens` must be a positive integer.
+
+### spec.model — Shockfront managed models (`source: shockfront`) — core v0.76.0+
+
+Shockfront is a token firewall in front of the model: the agent names an **alias** from the
+Shockfront catalog, and Shockfront's edge routes it (through `/managed/v1`, OpenAI-compatible) to
+whatever targets that alias has, with the firewall policy applied on the way in and out. The
+provider is `ShockfrontProvider` (`astromesh/providers/shockfront.py`).
+
+```yaml
+model:
+  primary:
+    source: shockfront
+    model: support-model                                  # catalog alias (required)
+    endpoint: https://<your Shockfront edge>/managed/v1   # set it explicitly for now
+    api_key_env: SHOCKFRONT_KEY                           # default; may be omitted
+```
+
+| Key | Default | Notes |
+|-----|---------|-------|
+| `model` | -- (required) | The alias granted to this agent's key in the Shockfront console. Without it the candidate is skipped with a warning. |
+| `endpoint` | `https://gw.shockfront.ai/managed/v1` | **That domain is not live yet: always set `endpoint` explicitly** to the edge the user was given. A trailing `/` is stripped. |
+| `api_key` / `api_key_env` | env var `SHOCKFRONT_KEY` | Sent as `X-Shockfront-Key` (and as `Authorization: Bearer`, which the edge ignores). Never logged, traced or put in an error message. Never emit a literal `api_key`. |
+| `parameters`, `temperature`, `max_tokens`, `timeout`, `context_window` | as any block | `timeout` defaults to 120 s. |
+| `headers` | -- | **Refused** (`model_provider_invalid_headers`): Shockfront authenticates with the key alone. |
+
+With a `providerRef`, the `providers.yaml` entry is `type: shockfront` and needs
+`models: [<alias>]` in practice — without it the entry name is sent as the alias.
+
+What the runtime does with it:
+
+- **A firewall block is final.** A 403 `shockfront_blocked` (including `edge.policy_unavailable`,
+  which fails closed), a stream cut by the output guard (`shockfront-cut`), or a 403 carrying
+  Shockfront's `x-shockfront-request-id` header whose body cannot be read all raise
+  `ProviderBlockedError`. The router does **not** try the next candidate (a direct fallback would
+  skip the firewall) and does not count it toward the circuit breaker. A workflow step or a
+  `spec.chain` link that hits it is not retried, does not go to `on_error` (not even `continue`,
+  nor in a `parallel` branch), and the run ends.
+- **REST and WS.** `/v1/agents/{name}/run` (also through a chain) and `/v1/workflows/...` (run,
+  resume, approve, reject) answer **`403`** with
+  `{"error": "model_provider_blocked", "message", "hint", "rule"}`; the WebSocket sends an `error`
+  event with the same fields. `rule` is the Shockfront rule id or an `edge.*` code
+  (`edge.price_unknown`, `edge.redaction_failed`, `edge.unparseable_tool_call`,
+  `edge.unevaluated_output`, `edge.policy_unavailable`), or `null` when unknown. Every model error
+  payload now carries `rule` (`null` when it is not a block); other provider errors stay `502`.
+  The episode is recorded as `blocked` with the rule and without the query.
+- **Any other Shockfront error** (`managed.*`, a 401 `edge.unauthorized`, a mid-stream
+  `shockfront-upstream-error`) is an ordinary provider error: it **fails over** to the next
+  candidate. `managed.*` and `edge.unauthorized` come with a hint saying what to fix in the
+  Shockfront console (grant the alias, re-enter the provider key, ...), never the key itself.
+- **A direct fallback can bypass the firewall.** A managed primary with a non-Shockfront fallback
+  sends every non-block error (timeouts, `managed.*`, 401) to that fallback, unfiltered. If every
+  request must go through the firewall, use only `shockfront` candidates. If you do mix them, keep
+  the router on an order-preserving strategy (`cost_optimized` with the Shockfront candidate
+  first): under `latency_optimized` or `round_robin` a prompt the firewall blocked can be resent
+  and answered by the direct candidate. The agent still loads; the runtime logs a WARNING naming
+  the agent, role and strategy.
+- **No per-request provider override (BYOK).** For an agent with a `shockfront` candidate in any
+  role, `/v1/agents/{name}/run` refuses `X-Astromesh-Provider-Name` / `X-Astromesh-Provider-Key`
+  with `400 provider_override_not_allowed` (also when it cannot tell: fails closed). Since 0.76.0
+  the run endpoint also drops every `_`-prefixed key from the request's `context`
+  (runtime-reserved), except `_nexus_run_token`.
+- **Cost is 0.** Shockfront meters and enforces the budget, so traces and `usage.by_model` show
+  Shockfront traffic at cost 0 — on Nexus, no provider cost is billed for it. Under
+  `cost_optimized` a 0-cost candidate ties with Ollama and beats priced sources; order the
+  candidates where that matters.
+- The response `model` is the alias. Vision is reported as supported (the alias says nothing about
+  the target). No session header is sent.
+
+**On Nexus** (pool on core 0.76.0 from Nexus 0.31.4) the source loads, but `api_key_env` resolves
+only against the pool's environment, which has no tenant variables and no `SHOCKFRONT_KEY` unless
+the operator added one to the pool Secret — and then every tenant would share that one Shockfront
+key. Without it the candidate cannot authenticate. Do not design a per-tenant Shockfront agent for
+Nexus; use a standalone node (`/leia deploy --node`) with the key in the node's environment. A
+block reaches a Nexus caller as the run's `502` error, with the runtime's `model_provider_blocked`
+body (and its `rule`) inside `error`.
 
 ### spec.model — Moonshot / Kimi (via `openai_compat`) — astromesh v0.28.6+
 
@@ -629,7 +704,7 @@ load time ("declara la tool … con claves que este runtime no lee") and ignored
 | `client` | `description`, `parameters`, `rate_limit` |
 | `integration` | `connection`, `actions`, `rate_limit` (no `description` — the integration manifest's is used) |
 | `api` | `connection`, `description`, `auth`, `operations`, `rate_limit` |
-| `mcp` | `connection`, `path`, `auth`, `tools`, `rate_limit` |
+| `mcp` | `connection`, `path`, `auth`, `tools`, `rate_limit` (and `confirm`, read from core v0.76.0) |
 | `a2a` | `card_url`, `auth`, `policy`, `description`, `rate_limit` |
 
 So `rate_limit` on an `agent` tool, `description` on an `integration`, and
@@ -640,7 +715,7 @@ So `rate_limit` on an `agent` tool, `description` on an `integration`, and
 | Field | Type | Applies to | Description |
 |-------|------|-----------|-------------|
 | `max_result_tokens` | integer | all types | **core v0.66.0+.** Cap, in tokens, on this tool's result when it enters the conversation. For `integration`, `api` and `mcp` it applies to every tool that definition registers. Falls back to `orchestration.max_tool_result_tokens`, then `8000`. |
-| `confirm` | string array | `integration` only | **core v0.42.0+.** Actions that do not run until the person confirms in the next turn (see *Confirmation gate* below). On any other type it is ignored with a warning. |
+| `confirm` | string array | `integration`; `mcp` from core v0.76.0 | **core v0.42.0+.** Actions (for `mcp`: names from its `tools[]`, as declared) that do not run until the person confirms in the next turn (see *Confirmation gate* below). On any other type it is ignored with a warning — on an `mcp` tool too, before core 0.76.0. |
 
 ### Type: builtin
 
@@ -795,9 +870,19 @@ tools:
 | `connection` | Yes | Supplies `base_url` and credential; the call goes to `base_url + path`. |
 | `path` | Yes | Starts with `/`, no query or fragment. |
 | `auth.scheme` | Yes | `bearer`, or `header` with `auth.header` (reserved headers such as `Host`, `Content-Type`, `Mcp-Session-Id` are rejected). |
-| `tools` | Yes | At least one. Each: `name`, `description`, `input_schema` (`type: object`, ≤ 16 KB, ≤ 8 levels), `writes` (**no default** — must be declared), optional `mode: propose` (required when `writes: true`). |
+| `tools` | Yes | At least one. Each: `name`, `description`, `input_schema` (`type: object`, ≤ 16 KB, ≤ 8 levels), `writes` (**no default** — must be declared), optional `mode: propose`. A `writes: true` tool needs `mode: propose` **or** (core v0.76.0+) its name in `confirm`; with neither the agent does not load. |
+| `confirm` | No | **core v0.76.0+.** Names from `tools[]` (as declared, before normalization) that run only after a human "sí": the same gate as integrations — one pending call per session, only an `origen: humano` turn confirms, and it enables that identical call once. A name not in `tools[]` is a load error. Incompatible with `spec.chain`, like any `confirm`. |
 | `rate_limit` | No | Applies to every tool of the server. |
 | `max_result_tokens` | No | Accepted since core v0.66.0 (before, it rejected the server and left the agent in draft). |
+
+**Loopback (core v0.76.0+, local runtimes only).** An `mcp` `base_url` on a private or loopback
+address is refused. With `ASTROMESH_MCP_ALLOW_LOOPBACK=1` (exactly `1`, read on each call) in the
+node's environment, `127.0.0.1`, `::1` and `localhost` (only if it resolves to those) are allowed,
+on any port; every other private range (`10/8`, `192.168/16`, `169.254.169.254`, the rest of
+`127/8`, `::ffff:127.0.0.1`) stays blocked, and `api` tools never get loopback. It exists for a
+single-user local runtime such as Orrery, which serves its MCP tools on `127.0.0.1`. **Never set it
+on a shared or multi-tenant node** (any agent's `mcp` tool could POST to the core API or Ollama);
+Nexus does not set it.
 
 **Name collisions (`api` and `mcp`).** If the final name of an `api` or `mcp`
 tool matches any other tool of the agent — builtin, integration, another `api`
@@ -958,8 +1043,9 @@ Configures agent memory backends.
 
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
-| `backend` | string | optional | -- | Storage backend. **Only `redis` is built by the runtime** (`astromesh/memory/factory.py`). The editor schema also accepts `in_memory`, `sqlite`, `postgres`, but declaring one of those logs a warning and the agent runs **without conversational memory** — it re-introduces itself on every message. Same outcome if the node lacks the `redis` extra. |
+| `backend` | string | optional | -- | Storage backend. The runtime builds **`redis`** and, from **core v0.76.0, `sqlite`** (`astromesh/memory/factory.py`). The editor schema also accepts `in_memory` and `postgres`, but declaring one of those (or `sqlite` before 0.76.0) logs a warning and the agent runs **without conversational memory** — it re-introduces itself on every message. Same outcome if the node lacks the backend's extra (`redis`, or `astromesh[sqlite]`, whose error names the install command). |
 | `connection.url` | string | REQUIRED with `redis` | -- | Redis DSN, e.g. `redis://redis:6379/0`. Read with no default: omit it and the agent runs **without memory** (warning at load, core v0.44.1+). |
+| `connection.path` | string | REQUIRED with `sqlite` | -- | **core v0.76.0+.** Database file. One backend per file, shared by the agents that name it; sessions are separated by `session_id`. Opened (and its folder created) on first use. `ttl` is ignored, with a warning. Meant for a single local runtime with no Redis (Orrery); on Nexus keep `redis`. |
 | `strategy` | string | optional | `"sliding_window"` | One of: `sliding_window`, `summary`, `token_budget`. `summary` folds turns that leave the `max_turns` window into a running summary — one extra model call per exchange, on the `summarizer` role (falls back to `default`). |
 | `max_turns` | integer | optional | `50` | Turns read back per run. This is the key the runtime reads; `max_messages` is accepted by the editor schema but **not read** by the runtime (`core/memory.py`). |
 | `ttl` | integer | optional | `259200` | Time-to-live in seconds (72 h). |
@@ -1387,8 +1473,11 @@ status → (token | tool_call | tool_result)* → done | error
 
 - `token` — one whole model completion (per-iteration reasoning under ReAct; NOT the final answer).
 - `tool_call` — `{id, name, arguments}`, emitted **before** the tool runs. For a `client` tool this event *is* the delivery.
-- `tool_result` — `{id, ok}`, after the tool returns. A `client` tool always reports `ok: true`.
-- `done` — `{answer, session_id, usage}`.
+- `tool_result` — `{id, ok}`, after the tool returns. A `client` tool always reports `ok: true`. Since core v0.76.0 `ok` is also `false` when the tool returned `success: false` (an MCP server answering 500), not only when it raised.
+- `done` — `{answer, session_id, usage}`; from core v0.76.0 also `pendiente`: `{"tool", "argumentos"}` of the gated call this session now waits a "sí" for, or `null`.
+- `error` — from core v0.76.0 a model provider error carries `error`, `message`, `hint` and `rule` (`error: "model_provider_blocked"` for a Shockfront block).
+
+Since core v0.76.0 each WebSocket message may carry `connections` (same shape as the REST body's `connections`: an object or `null`; anything else is an `error` and the turn does not run). They reach the run without being logged, traced or echoed.
 
 ### usage.by_model (v0.36.0)
 

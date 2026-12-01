@@ -2,7 +2,7 @@
 
 Leia designs `astromesh/v1` manifests and operates them on Nexus. Users also ask about the rest
 of the ecosystem: "can my LangGraph agent call this one?", "should I use the RAG library?",
-"which Nexus do I need?". This file answers those questions. **State as of 2026-11-23.** The
+"which Nexus do I need?". This file answers those questions. **State as of 2026-12-01.** The
 latest released versions are below. Never recommend a capability that is not listed here or in
 the component's own docs (`https://monaccode.github.io/astromesh/`).
 
@@ -29,6 +29,8 @@ section, and say plainly when the answer is "not Leia's job, use X".
 | "generá una imagen", "imágenes para mis posts", "editá esta foto" | Nexus 0.29 `POST /api/v1/images/generate` | explain (`schemas/nexus-api.md`); billed in credits; a business unit (`unidad`) is recorded only if the caller sends it |
 | "¿cuánto gastó?", "ver las corridas en vivo" | Nexus operator console (0.30+, *En vivo*) for the operator; `/api/v1/usage` for the tenant | explain |
 | "mi gateway pide un header", "mandá un header extra al modelo" | `headers` on an `openai_compat` model block (core 0.75) | architect; on a node, or on Nexus 0.31.2+ with literal values (`${VAR}` there only reaches the pool's shared variables) |
+| "que pase por Shockfront", "firewall de tokens", "modelos administrados" | `source: shockfront` with the catalog alias as `model` (core 0.76) | architect; on a node with the key in its environment (on Nexus the pool has no per-tenant `SHOCKFRONT_KEY`); `endpoint` explicit, the default domain is not live yet |
+| "Claude Code y Codex en paneles", "una consola para varios agentes de código", "Orrery" | Astromesh Orrery 0.1.0 | explain; it is a local tool, not a deploy target, and it starts its own core 0.76.0 |
 | "un programa en vez de muchas tool calls", "Glyph" | `pattern: glyph` with a fixed `spec.program` | architect, with the cost warning |
 | "correlo en mi servidor / en mi máquina" | Node (`astromeshd`) | `/leia deploy --node` |
 | "un appliance / imagen inmutable" | Astromesh OS | explain |
@@ -42,8 +44,8 @@ section, and say plainly when the answer is "not Leia's job, use X".
 
 | Component | Version | What it is | Leia cares because |
 |---|---|---|---|
-| **astromesh** (core) | 0.75.1 (PyPI, `fulfarodev/astromesh`) | The agent runtime that loads `*.agent.yaml`. 0.75.0: `headers` on the `openai_compat` provider (strict `${VAR}`, reserved names, never logged) and alphabetical agent load order. 0.75.1: the image ships `astromesh-glyph`, so `spec.program` agents load in Docker and on Nexus. | Every field the architect emits is gated on a core version (`schemas/astromesh-v1-agent.md`). |
-| **astromesh-nexus** | 0.31.3 | The multi-tenant hub: agents as versions, invocations, credits, the `/admin` plane, and an **A2A 1.0 server** per published agent. 0.29: image generation (`POST /api/v1/images/generate`, metered in credits, idempotent per `event_id`). 0.30–0.31: the operator console redesigned around a live tape of runs. 0.31.2: the runtime pool runs **core 0.75.0**; 0.31.3: core **0.75.1**, with Glyph in the image. | It is where `/leia deploy` publishes (`schemas/nexus-api.md`). |
+| **astromesh** (core) | 0.76.0 (PyPI, `fulfarodev/astromesh`) | The agent runtime that loads `*.agent.yaml`. 0.75.0: `headers` on the `openai_compat` provider (strict `${VAR}`, reserved names, never logged) and alphabetical agent load order. 0.75.1: the image ships `astromesh-glyph`, so `spec.program` agents load in Docker and on Nexus. 0.76.0: `source: shockfront` (a firewall block is final: `403` with `rule`, never a fallback; BYOK override refused for those agents), `confirm` on `mcp` tools, `backend: sqlite` conversational memory, opt-in loopback for local MCP servers, `connections` and `done.pendiente` on the WebSocket, and Ollama tool calls that work. | Every field the architect emits is gated on a core version (`schemas/astromesh-v1-agent.md`). |
+| **astromesh-nexus** | 0.31.4 | The multi-tenant hub: agents as versions, invocations, credits, the `/admin` plane, and an **A2A 1.0 server** per published agent. 0.29: image generation (`POST /api/v1/images/generate`, metered in credits, idempotent per `event_id`). 0.30–0.31: the operator console redesigned around a live tape of runs. 0.31.2: the runtime pool runs **core 0.75.0**; 0.31.3: core **0.75.1**, with Glyph in the image; 0.31.4: core **0.76.0**. | It is where `/leia deploy` publishes (`schemas/nexus-api.md`). |
 | **astromesh-node** | 0.1.10 | `astromeshd`, the standalone daemon (`/etc/astromesh`, `systemctl reload`). | `/leia deploy --node`. It is the only place a `knowledge.bundle` or an `a2a` tool with credentials works. |
 | **astromesh-os** | 0.13.8 | Immutable, API-only Linux appliance that runs `astromeshd`. It pins a core release. | A node built from it runs the pinned core: check `GET /v1/health` before trusting a version gate. |
 | **astromesh-cli** | 0.4.1 | Terminal client for a node. | — |
@@ -57,7 +59,8 @@ section, and say plainly when the answer is "not Leia's job, use X".
 | **Astromesh Forge** | 0.29.1 | Visual agent editor, served by the node at `/forge`. Creates and edits `type: a2a` tools with validation that mirrors the core (0.29.1: a bracketed `card_url` host must be IPv6, as in the core). | The user prefers a form to YAML. |
 | **Astromesh Cortex** | 0.29.0 | Desktop IDE and console that reaches local, GCP and Nexus runtimes. 0.28: schema at parity with core 0.74.1 — `type: a2a` tool form, an A2A block (`spec.a2a.publicar`, card description, `spec.skills`) and snippets that validate. 0.29: an **A2A panel** on each Nexus agent shows the Agent Card a caller sees, or why there is none (not published, or no A2A on that Nexus). | Authoring by hand, publishing YAML, or checking a card visually. |
 | **Astromesh SDD** | 0.1.0 | Spec-Driven Development skills for any coding agent. | — (not about agents at runtime). |
-| **Astromesh Leia** | 0.12.2 | This plugin. | — |
+| **Astromesh Orrery** | 0.1.0 (tag `v0.1.0`, build from source) | Rust terminal multiplexer for coding agents: Claude Code, Codex or a shell in real PTY panes next to Astromesh agent panes (`orrery-coder`, `orrery-reviewer`, `orrery-supervisor`). It runs a localhost MCP server with workspace and pane tools and starts its own core 0.76.0 (`uvx`, `ASTROMESH_MCP_ALLOW_LOOPBACK=1`); every write goes through the confirmation gate (`y`/`n`). | The user wants one console for several coding agents. Not a deploy target: never `/leia deploy` to it. |
+| **Astromesh Leia** | 0.13.0 | This plugin. | — |
 
 ## Open-source libraries (standalone, any framework)
 
@@ -126,6 +129,17 @@ Herald and Nexus, never in `spec` (see `schemas/whatsapp-config.md`).
 | The sender's phone in a forward | `sender_phone`, `contact_shared` | Herald 0.15.0+ |
 | See runs, charge and cost as they happen | Operator console, *En vivo* | Nexus 0.30.0+ |
 | A `pattern: glyph` agent with `spec.program` on Nexus or in Docker | Glyph in the image | core 0.75.1 image, Nexus 0.31.3+ |
+
+## Since 2026-12-01
+
+| Need | Use | Gate |
+|---|---|---|
+| A model behind Shockfront's firewall (catalog alias) | `source: shockfront` | core 0.76.0+ — a node with `SHOCKFRONT_KEY`; on Nexus 0.31.4+ only with a pool-wide key the operator added |
+| A write through an MCP server after a human "sí" | `confirm` on a `type: mcp` tool | core 0.76.0+ (Nexus 0.31.4+) |
+| Conversational memory without Redis on a local runtime | `backend: sqlite` + `connection.path` | core 0.76.0+, extra `astromesh[sqlite]` |
+| A local MCP server on `127.0.0.1` | `ASTROMESH_MCP_ALLOW_LOOPBACK=1` on the node | core 0.76.0+; single-user runtimes only, never shared |
+| Tool calls with an Ollama model | Nothing to configure (fixed) | core 0.76.0+ (before, ReAct failed on the first call) |
+| Coding-agent panes plus Astromesh agents in one terminal | Orrery | Orrery 0.1.0, core 0.76.0 |
 
 Not available yet: agent identity across organizations (PAP/Poppy) is in development in a
 separate product and is not part of Nexus or the core. Do not promise it.
