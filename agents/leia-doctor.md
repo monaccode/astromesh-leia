@@ -128,7 +128,7 @@ core **v0.38.1+**. Older runtimes ignore unknown `spec` keys, so nothing errors:
 the agent answers normally and no link ever runs. Check the runtime version with
 `GET /v1/health` before looking anywhere else — it is the usual cause on any
 node older than v0.38.1 (Nexus accepts `spec.chain` whatever its pool runs; as
-of 2026-11-23 the managed pool, on Nexus 0.31.3, runs core 0.75.1, which supports chains).
+of 2026-12-01 the managed pool, on Nexus 0.31.4, runs core 0.76.0, which supports chains).
 
 To confirm what a node actually compiled, call `GET /v1/agents/<name>/chain` — it
 returns the expanded graph without executing anything. A `404` means the node
@@ -206,4 +206,9 @@ When relevant, mention these common issues:
 - **WhatsApp not receiving messages** — Webhook URL not configured in Meta dashboard, or verify token mismatch.
 - **401 on all API calls** — API key rotated or config file pointing to wrong cluster.
 - **Tenant in Error phase** — Resource quota exceeded or RBAC misconfiguration. Check tenant events.
+- **`403 model_provider_blocked` with a `rule` (core 0.76.0+)** — Shockfront's firewall refused the request (on Nexus it arrives as a `502` whose `error` holds that body). It is final by design: never retried, never sent to the fallback. Point at the rule in the Shockfront console's decision log; do not "fix" it by adding a direct fallback, which bypasses the firewall.
+- **`400 provider_override_not_allowed`** — the caller sent `X-Astromesh-Provider-Name`/`-Key` (BYOK) to an agent with a `shockfront` candidate. Drop the headers.
+- **A `shockfront` agent answers from its fallback, or not at all** — the candidate did not build or authenticate: no `model` alias, `headers` declared, `SHOCKFRONT_KEY` unset (always on the Nexus pool unless the operator added it), or the default endpoint, whose domain is not live yet. `managed.*` errors carry a hint naming what to fix in the Shockfront console.
+- **Ollama agent fails on its first tool call (`KeyError: 'name'`)** — core older than 0.76.0. Upgrade the node.
+- **`mcp` tool on `127.0.0.1` refused** — loopback needs `ASTROMESH_MCP_ALLOW_LOOPBACK=1` on a single-user local node (core 0.76.0+). Never on a shared node.
 - **Runs with sub-agents cost more since Nexus 0.27.1** — not an error: core 0.73.0 adds the sub-agents' usage to the root run, and Nexus bills it. The parent's `cost_limit` counts it too, so a supervisor that used to fit may now be cut off.
